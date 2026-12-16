@@ -1,13 +1,28 @@
+"""Консольный контроллер с таблицей диспетчеризации команд (Command Dispatch Table)."""
+
+from typing import Callable, Dict, List
+from .exceptions import TaskFlowError
 from .manager import TaskManager
 from .models import Priority, Task
-from .exceptions import TaskFlowError
+
 
 class CLIController:
+    """Интерактивный обработчик пользовательских команд терминала."""
+
     def __init__(self, manager: TaskManager) -> None:
         self._mgr = manager
+        self._commands: Dict[str, Callable[[str], bool]] = {
+            "add": self._cmd_add,
+            "list": self._cmd_list,
+            "done": self._cmd_done,
+            "del": self._cmd_del,
+            "stats": self._cmd_stats,
+            "filter": self._cmd_filter,
+            "exit": self._cmd_exit,
+        }
 
     @staticmethod
-    def _print_table(tasks: list[Task]) -> None:
+    def _print_table(tasks: List[Task]) -> None:
         if not tasks:
             print("Список задач пуст.")
             return
@@ -18,54 +33,70 @@ class CLIController:
             prio_name = Priority(int(t.priority)).name
             print(f"{t.id:<4} | {mark:<6} | {prio_name:<10} | {t.title}")
 
-    def run(self) -> None:
-        print("=== TaskFlow CLI (День 6: DI + EventBus) ===")
-        print("Команды: add <название> | <1..4>, list, done <id>, del <id>, stats, filter <1..4>, exit")
+    def _cmd_add(self, arg: str) -> bool:
+        if "|" in arg:
+            title_part, prio_part = [p.strip() for p in arg.split("|", 1)]
+            prio = int(prio_part)
+        else:
+            title_part, prio = arg, int(Priority.MEDIUM)
+        task = self._mgr.add_task(title_part, prio)
+        print(f"[OK] Добавлена задача #{task.id}: '{task.title}'")
+        return True
 
+    def _cmd_list(self, _arg: str) -> bool:
+        self._print_table(self._mgr.get_all_tasks())
+        return True
+
+    def _cmd_done(self, arg: str) -> bool:
+        task = self._mgr.complete_task(int(arg))
+        print(f"[OK] Задача #{task.id} отмечена выполненной")
+        return True
+
+    def _cmd_del(self, arg: str) -> bool:
+        removed = self._mgr.delete_task(int(arg))
+        print(f"[OK] Удалена задача #{removed.id}")
+        return True
+
+    def _cmd_stats(self, _arg: str) -> bool:
+        tasks = self._mgr.get_all_tasks()
+        total = len(tasks)
+        done = sum(1 for t in tasks if t.is_done)
+        print(f"Статистика: всего = {total}, выполнено = {done}, осталось = {total - done}")
+        return True
+
+    def _cmd_filter(self, arg: str) -> bool:
+        self._print_table(self._mgr.get_by_priority(int(arg)))
+        return True
+
+    def _cmd_exit(self, _arg: str) -> bool:
+        print("Работа завершена.")
+        return False
+
+    def dispatch(self, raw_line: str) -> bool:
+        """Разбирает строку ввода и вызывает соответствующий обработчик из таблицы."""
+        parts = raw_line.strip().split(maxsplit=1)
+        if not parts:
+            return True
+        cmd = parts[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        handler = self._commands.get(cmd)
+        if handler is None:
+            print("Неизвестная команда. Доступно: add, list, done, del, stats, filter, exit")
+            return True
+        return handler(arg)
+
+    def run(self) -> None:
+        """Запускает главный цикл обработки команд."""
+        print("=== TaskFlow CLI (Рефакторинг: Command Dispatch Table) ===")
+        print("Команды: add <название> | <1..4>, list, done <id>, del <id>, stats, filter <1..4>, exit")
         while True:
             try:
-                raw = input("\ntaskflow> ").strip()
+                raw = input("\ntaskflow> ")
+                if not self.dispatch(raw):
+                    break
             except (EOFError, KeyboardInterrupt):
                 print("\nВыход из программы.")
                 break
-
-            if not raw:
-                continue
-
-            parts = raw.split(maxsplit=1)
-            cmd = parts[0].lower()
-            arg = parts[1].strip() if len(parts) > 1 else ""
-
-            try:
-                if cmd == "exit":
-                    print("Работа завершена.")
-                    break
-                elif cmd == "add":
-                    if "|" in arg:
-                        title_part, prio_part = [p.strip() for p in arg.split("|", 1)]
-                        prio = int(prio_part)
-                    else:
-                        title_part, prio = arg, int(Priority.MEDIUM)
-                    task = self._mgr.add_task(title_part, prio)
-                    print(f"[OK] Добавлена задача #{task.id}: '{task.title}'")
-                elif cmd == "list":
-                    self._print_table(self._mgr.get_all_tasks())
-                elif cmd == "done":
-                    task = self._mgr.complete_task(int(arg))
-                    print(f"[OK] Задача #{task.id} отмечена выполненной")
-                elif cmd == "del":
-                    removed = self._mgr.delete_task(int(arg))
-                    print(f"[OK] Удалена задача #{removed.id}")
-                elif cmd == "stats":
-                    tasks = self._mgr.get_all_tasks()
-                    total = len(tasks)
-                    done = sum(1 for t in tasks if t.is_done)
-                    print(f"Статистика: всего = {total}, выполнено = {done}, осталось = {total - done}")
-                elif cmd == "filter":
-                    prio = int(arg)
-                    self._print_table(self._mgr.get_by_priority(prio))
-                else:
-                    print("Неизвестная команда. Доступно: add, list, done, del, stats, filter, exit")
             except ValueError:
                 print("[Ошибка ввода] Проверьте числовой аргумент (ID или приоритет от 1 до 4).")
             except TaskFlowError as err:
