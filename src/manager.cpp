@@ -1,45 +1,49 @@
 #include "../include/manager.hpp"
 #include "../include/validator.hpp"
-#include <stdexcept>
+#include "../include/exceptions.hpp"
 #include <algorithm>
 
 namespace taskflow {
 
     Task TaskManager::add_task(const std::string& title, Priority priority, const std::vector<std::string>& tags) {
-        auto res = validate_task_data(title, static_cast<int>(priority), tags);
-        if (!res.is_valid) {
-            throw std::invalid_argument(res.message);
+        std::string clean_title;
+        try {
+            clean_title = validate_task_data(title, static_cast<int>(priority), tags);
+        } catch (const ValidationError& err) {
+            logger_.warning("TaskManager", std::string("Ошибка валидации: ") + err.what());
+            throw;
         }
-
-        size_t first = title.find_first_not_of(" \t\n\r");
-        size_t last = title.find_last_not_of(" \t\n\r");
-        std::string clean_title = title.substr(first, last - first + 1);
 
         Task task{next_id_++, clean_title, priority, TaskStatus::NEW, false};
         tasks_.push_back(task);
+        logger_.info("TaskManager", "Создана задача #" + std::to_string(task.id));
         return task;
     }
 
-    bool TaskManager::complete_task(int task_id) {
+    Task TaskManager::complete_task(int task_id) {
         for (auto& task : tasks_) {
             if (task.id == task_id) {
                 task.is_done = true;
                 task.status = TaskStatus::DONE;
-                return true;
+                logger_.info("TaskManager", "Выполнена задача #" + std::to_string(task_id));
+                return task;
             }
         }
-        return false;
+        logger_.warning("TaskManager", "Попытка завершить несуществующую задачу #" + std::to_string(task_id));
+        throw TaskNotFoundError("Задача #" + std::to_string(task_id) + " не найдена");
     }
 
-    bool TaskManager::delete_task(int task_id) {
+    void TaskManager::delete_task(int task_id) {
         auto it = std::remove_if(tasks_.begin(), tasks_.end(), [task_id](const Task& t) {
             return t.id == task_id;
         });
         if (it != tasks_.end()) {
             tasks_.erase(it, tasks_.end());
-            return true;
+            logger_.info("TaskManager", "Удалена задача #" + std::to_string(task_id));
+            return;
         }
-        return false;
+        logger_.warning("TaskManager", "Попытка удалить несуществующую задачу #" + std::to_string(task_id));
+        throw TaskNotFoundError("Задача #" + std::to_string(task_id) + " не найдена");
     }
 
     std::vector<Task> TaskManager::get_all_tasks() const {
