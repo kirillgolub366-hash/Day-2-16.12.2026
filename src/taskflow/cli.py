@@ -1,6 +1,7 @@
-"""Консольный контроллер с таблицей диспетчеризации команд (Command Dispatch Table)."""
+"""Консольный контроллер с таблицей диспетчеризации команд и экспортом отчётов."""
 
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
+from .analytics import AnalyticsService
 from .exceptions import TaskFlowError
 from .manager import TaskManager
 from .models import Priority, Task
@@ -9,8 +10,13 @@ from .models import Priority, Task
 class CLIController:
     """Интерактивный обработчик пользовательских команд терминала."""
 
-    def __init__(self, manager: TaskManager) -> None:
+    def __init__(
+        self,
+        manager: TaskManager,
+        analytics: Optional[AnalyticsService] = None,
+    ) -> None:
         self._mgr = manager
+        self._analytics = analytics or AnalyticsService()
         self._commands: Dict[str, Callable[[str], bool]] = {
             "add": self._cmd_add,
             "list": self._cmd_list,
@@ -18,6 +24,7 @@ class CLIController:
             "del": self._cmd_del,
             "stats": self._cmd_stats,
             "filter": self._cmd_filter,
+            "report": self._cmd_report,
             "exit": self._cmd_exit,
         }
 
@@ -58,14 +65,23 @@ class CLIController:
         return True
 
     def _cmd_stats(self, _arg: str) -> bool:
-        tasks = self._mgr.get_all_tasks()
-        total = len(tasks)
-        done = sum(1 for t in tasks if t.is_done)
-        print(f"Статистика: всего = {total}, выполнено = {done}, осталось = {total - done}")
+        summary = self._analytics.build_summary(self._mgr.get_all_tasks())
+        print(
+            f"Статистика: всего = {summary['total']}, "
+            f"выполнено = {summary['done']} ({summary['completion_rate']}%)"
+        )
         return True
 
     def _cmd_filter(self, arg: str) -> bool:
         self._print_table(self._mgr.get_by_priority(int(arg)))
+        return True
+
+    def _cmd_report(self, arg: str) -> bool:
+        tasks = self._mgr.get_all_tasks()
+        print("\n" + self._analytics.to_markdown(tasks).strip())
+        if arg:
+            saved_path = self._analytics.export_markdown(tasks, arg)
+            print(f"[OK] Отчёт экспортирован в файл: {saved_path}")
         return True
 
     def _cmd_exit(self, _arg: str) -> bool:
@@ -81,14 +97,14 @@ class CLIController:
         arg = parts[1].strip() if len(parts) > 1 else ""
         handler = self._commands.get(cmd)
         if handler is None:
-            print("Неизвестная команда. Доступно: add, list, done, del, stats, filter, exit")
+            print("Неизвестная команда. Доступно: add, list, done, del, stats, filter, report, exit")
             return True
         return handler(arg)
 
     def run(self) -> None:
         """Запускает главный цикл обработки команд."""
-        print("=== TaskFlow CLI (Рефакторинг: Command Dispatch Table) ===")
-        print("Команды: add <название> | <1..4>, list, done <id>, del <id>, stats, filter <1..4>, exit")
+        print("=== TaskFlow CLI v1.0.0 ===")
+        print("Команды: add <название> | <1..4>, list, done <id>, del <id>, stats, filter <1..4>, report [file.md], exit")
         while True:
             try:
                 raw = input("\ntaskflow> ")
