@@ -3,8 +3,8 @@
     "id": 1,
     "title": "Изучить JSON-сериализацию",
     "priority": 3,
-    "status": "new",
-    "is_done": false
+    "status": "done",
+    "is_done": true
   },
   {
     "id": 2,
@@ -24,6 +24,13 @@
     "id": 4,
     "title": "Четвёртая задача после перезапуска",
     "priority": 1,
+    "status": "new",
+    "is_done": false
+  },
+  {
+    "id": 5,
+    "title": "Проверить DI и EventBus",
+    "priority": 3,
     "status": "new",
     "is_done": false
   }

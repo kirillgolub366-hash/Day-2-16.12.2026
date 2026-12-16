@@ -1,23 +1,23 @@
 from typing import List, Optional
 from .models import Task, Priority, TaskStatus
 from .validator import validate_task_data
-from .exceptions import TaskNotFoundError, ValidationError
-from .logger import Logger
+from .exceptions import TaskNotFoundError
 from .contracts import IStorage
+from .events import EventBus
 
 class TaskManager:
     def __init__(
         self,
         storage: Optional[IStorage] = None,
-        logger: Optional[Logger] = None
+        bus: Optional[EventBus] = None
     ) -> None:
         self._storage = storage
-        self._logger = logger or Logger()
+        self._bus = bus or EventBus()
         self._tasks: List[Task] = self._storage.load_all() if self._storage else []
         max_id = max((t.id for t in self._tasks), default=0)
         self._next_id: int = max_id + 1
 
-    def _sync(self) -> None:
+    def _autosave(self) -> None:
         if self._storage:
             self._storage.save_all(self._tasks)
 
@@ -27,12 +27,7 @@ class TaskManager:
         priority: int = Priority.MEDIUM,
         tags: Optional[List[str]] = None
     ) -> Task:
-        try:
-            clean_title = validate_task_data(title, int(priority), tags)
-        except ValidationError as err:
-            self._logger.warning("TaskManager", f"Ошибка валидации при добавлении: {err}")
-            raise
-
+        clean_title = validate_task_data(title, int(priority), tags)
         task = Task(
             id=self._next_id,
             title=clean_title,
@@ -42,8 +37,8 @@ class TaskManager:
         )
         self._tasks.append(task)
         self._next_id += 1
-        self._sync()
-        self._logger.info("TaskManager", f"Создана задача #{task.id}: '{task.title}'")
+        self._autosave()
+        self._bus.emit("task_added", task)
         return task
 
     def complete_task(self, task_id: int) -> Task:
@@ -51,20 +46,18 @@ class TaskManager:
             if task.id == task_id:
                 task.is_done = True
                 task.status = TaskStatus.DONE
-                self._sync()
-                self._logger.info("TaskManager", f"Задача #{task_id} отмечена выполненной")
+                self._autosave()
+                self._bus.emit("task_completed", task)
                 return task
-        self._logger.warning("TaskManager", f"Попытка завершить несуществующую задачу #{task_id}")
         raise TaskNotFoundError(f"Задача #{task_id} не найдена")
 
-    def delete_task(self, task_id: int) -> None:
+    def delete_task(self, task_id: int) -> Task:
         for i, task in enumerate(self._tasks):
             if task.id == task_id:
-                del self._tasks[i]
-                self._sync()
-                self._logger.info("TaskManager", f"Удалена задача #{task_id}")
-                return
-        self._logger.warning("TaskManager", f"Попытка удалить несуществующую задачу #{task_id}")
+                removed = self._tasks.pop(i)
+                self._autosave()
+                self._bus.emit("task_deleted", removed)
+                return removed
         raise TaskNotFoundError(f"Задача #{task_id} не найдена")
 
     def get_all_tasks(self) -> List[Task]:
