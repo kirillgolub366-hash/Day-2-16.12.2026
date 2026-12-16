@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "title": "Изучить JSON-сериализацию",
+    "priority": 3,
+    "status": "new",
+    "is_done": false
+  },
+  {
+    "id": 2,
+    "title": "Проверить кириллицу и экранирование",
+    "priority": 2,
+    "status": "new",
+    "is_done": false
+  },
+  {
+    "id": 3,
+    "title": "Синхронизировать счётчик ID",
+    "priority": 4,
+    "status": "done",
+    "is_done": true
+  },
+  {
+    "id": 4,
+    "title": "Четвёртая задача после перезапуска",
+    "priority": 1,
+    "status": "new",
+    "is_done": false
+  }
+]

@@ -5,6 +5,24 @@
 
 namespace taskflow {
 
+    TaskManager::TaskManager(std::unique_ptr<IStorage> storage, const std::string& log_path)
+        : logger_(log_path), storage_(std::move(storage)) {
+        if (storage_) {
+            tasks_ = storage_->load_all();
+            int max_id = 0;
+            for (const auto& t : tasks_) {
+                if (t.id > max_id) max_id = t.id;
+            }
+            next_id_ = max_id + 1;
+        }
+    }
+
+    void TaskManager::sync() {
+        if (storage_) {
+            storage_->save_all(tasks_);
+        }
+    }
+
     Task TaskManager::add_task(const std::string& title, Priority priority, const std::vector<std::string>& tags) {
         std::string clean_title;
         try {
@@ -16,6 +34,7 @@ namespace taskflow {
 
         Task task{next_id_++, clean_title, priority, TaskStatus::NEW, false};
         tasks_.push_back(task);
+        sync();
         logger_.info("TaskManager", "Создана задача #" + std::to_string(task.id));
         return task;
     }
@@ -25,6 +44,7 @@ namespace taskflow {
             if (task.id == task_id) {
                 task.is_done = true;
                 task.status = TaskStatus::DONE;
+                sync();
                 logger_.info("TaskManager", "Выполнена задача #" + std::to_string(task_id));
                 return task;
             }
@@ -39,6 +59,7 @@ namespace taskflow {
         });
         if (it != tasks_.end()) {
             tasks_.erase(it, tasks_.end());
+            sync();
             logger_.info("TaskManager", "Удалена задача #" + std::to_string(task_id));
             return;
         }

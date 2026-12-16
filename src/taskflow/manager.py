@@ -3,12 +3,23 @@ from .models import Task, Priority, TaskStatus
 from .validator import validate_task_data
 from .exceptions import TaskNotFoundError, ValidationError
 from .logger import Logger
+from .contracts import IStorage
 
 class TaskManager:
-    def __init__(self, logger: Optional[Logger] = None) -> None:
-        self._tasks: List[Task] = []
-        self._next_id: int = 1
+    def __init__(
+        self,
+        storage: Optional[IStorage] = None,
+        logger: Optional[Logger] = None
+    ) -> None:
+        self._storage = storage
         self._logger = logger or Logger()
+        self._tasks: List[Task] = self._storage.load_all() if self._storage else []
+        max_id = max((t.id for t in self._tasks), default=0)
+        self._next_id: int = max_id + 1
+
+    def _sync(self) -> None:
+        if self._storage:
+            self._storage.save_all(self._tasks)
 
     def add_task(
         self,
@@ -31,6 +42,7 @@ class TaskManager:
         )
         self._tasks.append(task)
         self._next_id += 1
+        self._sync()
         self._logger.info("TaskManager", f"Создана задача #{task.id}: '{task.title}'")
         return task
 
@@ -39,6 +51,7 @@ class TaskManager:
             if task.id == task_id:
                 task.is_done = True
                 task.status = TaskStatus.DONE
+                self._sync()
                 self._logger.info("TaskManager", f"Задача #{task_id} отмечена выполненной")
                 return task
         self._logger.warning("TaskManager", f"Попытка завершить несуществующую задачу #{task_id}")
@@ -48,6 +61,7 @@ class TaskManager:
         for i, task in enumerate(self._tasks):
             if task.id == task_id:
                 del self._tasks[i]
+                self._sync()
                 self._logger.info("TaskManager", f"Удалена задача #{task_id}")
                 return
         self._logger.warning("TaskManager", f"Попытка удалить несуществующую задачу #{task_id}")
